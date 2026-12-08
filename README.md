@@ -15,10 +15,11 @@ Run it: set `DATABASE_URL` in `.env.local`, then `npm install && npm run db:migr
 - Create and edit forms, validated in the browser and again on the server.
 - Status flow, enforced by the app and by a database constraint and trigger.
 - Reassignment history: one row per technician per period, so nothing is overwritten. Partial indexes on open orders support past-due queries.
-- `npm test`: 19 unit tests for status flow, validation, CSV import and list filtering. No automated UI or end-to-end tests.
+- Audit log on each work order: every edit and status change records the field, old and new values, who and when. Creation and CSV import are not logged.
+- `npm test`: 22 unit tests for status flow, validation, CSV import, list filtering and the audit log. No automated UI or end-to-end tests.
 
 ## What does not work yet
-- **Required:** audit log, summary counts and average days open, CSV export.
+- **Required:** summary counts and average days open, CSV export.
 - **Optional:** dispatcher and technician views, uploading a new CSV, fixing and re-importing rejected rows.
 - **Roles:** there is no sign-in or admin screen. Every change is attributed to "Dana Dispatcher".
 
@@ -33,9 +34,8 @@ What I changed or rejected:
 
 ## Before real customer data
 1. **Authentication and server-side role checks.** Today anyone with the URL can read and edit everything. Real exports must also stay out of this public repo.
-2. **Audit log**, written in the same transaction as each change.
-3. **Concurrent edits:** the last save silently wins. Reject saves made from a stale copy.
-4. **Separate databases** for production and preview, since every build runs migrations. Test a backup restore.
-5. **Migration from the old tool:** get a full export early, confirm its date formats and technician list, and reconcile counts before the contract ends. The sample has no completion dates, so average days open cannot be calculated for imported orders without them.
-6. **Volume:** the list loads every order. Add pagination and test with realistic row counts.
-7. **End-to-end check** of create, edit, reassign and each status change on the deployed app.
+2. **Concurrent edits:** the last save silently wins. Reject saves made from a stale copy.
+3. **Separate databases** for production and preview, since every build runs migrations. Test a backup restore.
+4. **Migration from the old tool:** get a full export early, confirm its date formats and technician list, and reconcile counts before the contract ends. The sample has no completion dates, so average days open cannot be calculated for imported orders without them.
+5. **Volume:** the list loads every order. Add pagination and test with realistic row counts.
+6. **End-to-end check** of create, edit, reassign and each status change on the deployed app.
