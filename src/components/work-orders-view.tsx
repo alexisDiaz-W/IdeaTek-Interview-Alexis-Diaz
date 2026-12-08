@@ -15,10 +15,11 @@ import Table from "@cloudscape-design/components/table";
 import TextFilter from "@cloudscape-design/components/text-filter";
 import { loadSampleDataAction, type LoadSampleState } from "@/app/actions";
 import { toCsv } from "@/lib/csv-export";
-import type { LatestImport, WorkOrderRow } from "@/lib/queries";
+import type { LatestImport, OpenRejection, WorkOrderRow } from "@/lib/queries";
 import { PRIORITIES, STATUSES, todayLocal, type Priority } from "@/lib/work-order";
 import { filterAndSort, NO_FILTERS, townOptions, type WorkOrderFilters } from "@/lib/work-order-filter";
 import { summarize } from "@/lib/work-order-summary";
+import { RejectedRows } from "./rejected-rows";
 import { STATUS_TYPE } from "./status-display";
 import { useFollow } from "./use-navigate";
 import { SummaryPanel } from "./work-order-summary";
@@ -34,9 +35,11 @@ const DUE_SORT = { sortingField: "dueDate" };
 export function WorkOrdersView({
   workOrders,
   latestImport,
+  rejections,
 }: {
   workOrders: WorkOrderRow[];
   latestImport: LatestImport | null;
+  rejections: OpenRejection[];
 }) {
   const [pending, startTransition] = useTransition();
   const onFollow = useFollow();
@@ -196,6 +199,8 @@ export function WorkOrdersView({
         }
       />
 
+      {rejections.length > 0 && <RejectedRows rejections={rejections} />}
+
       {latestImport && <LatestImportReport batch={latestImport} />}
     </SpaceBetween>
   );
@@ -243,46 +248,19 @@ function LatestImportReport({ batch }: { batch: LatestImport }) {
       variant="container"
       headerText="Latest import"
       headerDescription={`${batch.filename}: ${batch.totalRows} rows, ${batch.acceptedCount} accepted, ${batch.rejectedCount} rejected`}
-      defaultExpanded={batch.rejectedCount > 0}
     >
-      <SpaceBetween size="m">
-        {batch.rejections.length > 0 && (
-          <Table
-            variant="embedded"
-            header={<Header variant="h3">Rejected rows</Header>}
-            items={batch.rejections}
-            trackBy="id"
-            columnDefinitions={[
-              { id: "row", header: "Row", cell: (r) => r.rowNumber },
-              { id: "id", header: "ID", cell: (r) => r.raw.id || "—" },
-              { id: "customer", header: "Customer", cell: (r) => r.raw.customer || "—" },
-              {
-                id: "reasons",
-                header: "Reasons",
-                cell: (r) => (
-                  <SpaceBetween size="xxxs">
-                    {r.reasons.map((reason) => (
-                      <StatusIndicator key={reason} type="error">
-                        {reason}
-                      </StatusIndicator>
-                    ))}
-                  </SpaceBetween>
-                ),
-              },
-            ]}
-          />
-        )}
-        {batch.warnings.length > 0 && (
-          <div>
-            <Box variant="h3">Normalized values</Box>
-            <ul>
-              {batch.warnings.map((w) => (
-                <li key={w}>{w}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </SpaceBetween>
+      {batch.warnings.length > 0 ? (
+        <div>
+          <Box variant="h3">Normalized values</Box>
+          <ul>
+            {batch.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <Box color="text-status-inactive">No values were normalized.</Box>
+      )}
     </ExpandableSection>
   );
 }

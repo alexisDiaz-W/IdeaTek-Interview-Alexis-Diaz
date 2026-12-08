@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { importBatches, importRejections, users, workOrders } from "@/db/schema";
 import { isPastDue, todayLocal, type Priority, type Status } from "./work-order";
@@ -52,23 +52,12 @@ export interface LatestImport {
   acceptedCount: number;
   rejectedCount: number;
   warnings: string[];
-  rejections: { id: number; rowNumber: number; raw: Record<string, string>; reasons: string[] }[];
 }
 
 export async function getLatestImport(): Promise<LatestImport | null> {
   const db = getDb();
   const [batch] = await db.select().from(importBatches).orderBy(desc(importBatches.id)).limit(1);
   if (!batch) return null;
-  const rejections = await db
-    .select({
-      id: importRejections.id,
-      rowNumber: importRejections.rowNumber,
-      raw: importRejections.raw,
-      reasons: importRejections.reasons,
-    })
-    .from(importRejections)
-    .where(eq(importRejections.batchId, batch.id))
-    .orderBy(asc(importRejections.rowNumber));
   return {
     id: batch.id,
     filename: batch.filename,
@@ -77,6 +66,37 @@ export async function getLatestImport(): Promise<LatestImport | null> {
     acceptedCount: batch.acceptedCount,
     rejectedCount: batch.rejectedCount,
     warnings: batch.warnings,
-    rejections,
   };
+}
+
+export interface OpenRejection {
+  id: number;
+  filename: string;
+  rowNumber: number;
+  raw: Record<string, string>;
+  reasons: string[];
+}
+
+const selectRejections = () =>
+  getDb()
+    .select({
+      id: importRejections.id,
+      filename: importBatches.filename,
+      rowNumber: importRejections.rowNumber,
+      raw: importRejections.raw,
+      reasons: importRejections.reasons,
+    })
+    .from(importRejections)
+    .innerJoin(importBatches, eq(importRejections.batchId, importBatches.id));
+
+/** Rejected rows from every import that have not been fixed or discarded yet, newest import first. */
+export async function listOpenRejections(): Promise<OpenRejection[]> {
+  return selectRejections()
+    .where(eq(importRejections.status, "open"))
+    .orderBy(desc(importRejections.batchId), asc(importRejections.rowNumber));
+}
+
+export async function getOpenRejection(id: number): Promise<OpenRejection | null> {
+  const [row] = await selectRejections().where(and(eq(importRejections.id, id), eq(importRejections.status, "open")));
+  return row ?? null;
 }
