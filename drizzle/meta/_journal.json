@@ -29,6 +29,13 @@
       "when": 1796704322716,
       "tag": "0003_status_flow_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796705238188,
+      "tag": "0004_work_order_audit_log",
+      "breakpoints": true
     }
   ]
 }

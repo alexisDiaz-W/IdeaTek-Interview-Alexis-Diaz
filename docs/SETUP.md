@@ -64,6 +64,7 @@ Open http://localhost:3000.
 | `npm start` | Serves the production build |
 | `npm run lint` | ESLint |
 | `npm test` | Unit tests (status flow, validation, CSV import, list filtering, summary, CSV export) with Node's built-in test runner |
+| `npm test` | Unit tests (status flow, validation, CSV import, list filtering, audit log) with Node's built-in test runner |
 | `npm run db:migrate` | Applies pending migrations |
 | `npm run db:seed` | Imports `example_ideatek_data.csv` |
 | `npm run db:generate` | Writes a new migration after editing `src/db/schema.ts` |
