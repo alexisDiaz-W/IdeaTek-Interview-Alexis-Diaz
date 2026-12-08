@@ -1,0 +1,40 @@
+import { Suspense } from "react";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { isDbConfigured } from "@/db";
+import { getAssignmentHistory, getWorkOrder, listTechnicians } from "@/lib/work-order-service";
+import { WorkOrderForm } from "@/components/work-order-form";
+import { AssignmentHistory } from "@/components/assignment-history";
+import { CreatedNotice } from "@/components/created-notice";
+import { NotConfigured } from "@/components/page-states";
+
+export default function WorkOrderPage({ params, searchParams }: PageProps<"/work-orders/[id]">) {
+  return (
+    <Suspense>
+      <WorkOrder params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function WorkOrder({ params, searchParams }: PageProps<"/work-orders/[id]">) {
+  await connection();
+  if (!isDbConfigured()) return <NotConfigured />;
+  const { id } = await params;
+  const { created } = await searchParams;
+  const workOrderId = decodeURIComponent(id).toUpperCase();
+
+  const [workOrder, technicians, history] = await Promise.all([
+    getWorkOrder(workOrderId),
+    listTechnicians(),
+    getAssignmentHistory(workOrderId),
+  ]);
+  if (!workOrder) notFound();
+
+  return (
+    <>
+      {created === "1" && <CreatedNotice id={workOrder.id} />}
+      <WorkOrderForm mode="edit" technicians={technicians} workOrder={workOrder} />
+      <AssignmentHistory spans={history} />
+    </>
+  );
+}

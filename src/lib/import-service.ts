@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { importBatches, importRejections, users, workOrders } from "@/db/schema";
+import { importBatches, importRejections, users, workOrderAssignments, workOrders } from "@/db/schema";
 import { processCsv, type ImportResult } from "./csv-import";
 
 export const SAMPLE_CSV_FILENAME = "example_ideatek_data.csv";
@@ -74,6 +74,12 @@ export async function importCsv(
           completedAt: null,
         })),
       );
+      const assigned = result.accepted.filter((r) => r.assignedToUserId != null);
+      if (assigned.length) {
+        await tx.insert(workOrderAssignments).values(
+          assigned.map((r) => ({ workOrderId: r.id, technicianUserId: r.assignedToUserId!, assignedBy: opts.uploadedBy })),
+        );
+      }
     }
     if (result.rejected.length) {
       await tx.insert(importRejections).values(

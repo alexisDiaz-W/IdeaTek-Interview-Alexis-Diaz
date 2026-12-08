@@ -10,6 +10,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { PRIORITIES, STATUSES } from "@/lib/work-order";
 
@@ -53,6 +54,30 @@ export const workOrders = pgTable(
     // Technician's own open / past-due orders.
     index("wo_open_tech_due_idx").on(t.assignedToUserId, t.dueDate).where(OPEN),
     index("wo_status_idx").on(t.status),
+  ],
+);
+
+// One row per assignment span. Reassigning closes the open row and opens a new one, so the full
+// history survives. work_orders.assigned_to_user_id always mirrors the open row.
+export const workOrderAssignments = pgTable(
+  "work_order_assignments",
+  {
+    id: serial("id").primaryKey(),
+    workOrderId: text("work_order_id")
+      .notNull()
+      .references(() => workOrders.id),
+    technicianUserId: integer("technician_user_id")
+      .notNull()
+      .references(() => users.id),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }).notNull().defaultNow(),
+    unassignedAt: timestamp("unassigned_at", { withTimezone: true }),
+    assignedBy: text("assigned_by").notNull(),
+  },
+  (t) => [
+    // At most one current technician per work order, enforced by the database.
+    uniqueIndex("woa_one_open_per_order_idx").on(t.workOrderId).where(sql`unassigned_at IS NULL`),
+    index("woa_order_assigned_idx").on(t.workOrderId, t.assignedAt.desc()),
+    index("woa_tech_assigned_idx").on(t.technicianUserId, t.assignedAt),
   ],
 );
 
