@@ -1,0 +1,88 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+import { PRIORITIES, STATUSES } from "@/lib/work-order";
+
+export const userRole = pgEnum("user_role", ["dispatcher", "technician", "admin"]);
+export const priority = pgEnum("priority", PRIORITIES);
+export const status = pgEnum("status", STATUSES);
+export const importSource = pgEnum("import_source", ["seed", "upload", "reimport"]);
+export const rejectionStatus = pgEnum("rejection_status", ["open", "resolved", "discarded"]);
+
+// Users are never hard-deleted (only deactivated) so history keeps resolving names.
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  role: userRole("role").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+const OPEN = sql`status NOT IN ('Completed', 'Cancelled')`;
+
+export const workOrders = pgTable(
+  "work_orders",
+  {
+    id: text("id").primaryKey(), // e.g. WO-1001
+    customer: text("customer").notNull(),
+    town: text("town").notNull(),
+    issue: text("issue").notNull(),
+    priority: priority("priority").notNull(),
+    status: status("status").notNull().default("New"),
+    // Denormalized pointer to the current technician; full history will live in work_order_assignments.
+    assignedToUserId: integer("assigned_to_user_id").references(() => users.id),
+    createdDate: date("created_date", { mode: "string" }).notNull(),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Past-due list/count: open orders ordered by due date. Partial, so closed orders don't bloat it.
+    index("wo_open_due_idx").on(t.dueDate).where(OPEN),
+    // Technician's own open / past-due orders.
+    index("wo_open_tech_due_idx").on(t.assignedToUserId, t.dueDate).where(OPEN),
+    index("wo_status_idx").on(t.status),
+  ],
+);
+
+export const importBatches = pgTable("import_batches", {
+  id: serial("id").primaryKey(),
+  filename: text("filename").notNull(),
+  source: importSource("source").notNull(),
+  uploadedBy: text("uploaded_by").notNull(),
+  uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+  totalRows: integer("total_rows").notNull().default(0),
+  acceptedCount: integer("accepted_count").notNull().default(0),
+  rejectedCount: integer("rejected_count").notNull().default(0),
+  // Non-fatal normalizations applied to accepted rows, e.g. "Row 3: priority 'medium' → 'Medium'".
+  warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
+});
+
+// Rows that failed import, kept verbatim so they can be fixed and re-imported later.
+export const importRejections = pgTable(
+  "import_rejections",
+  {
+    id: serial("id").primaryKey(),
+    batchId: integer("batch_id")
+      .notNull()
+      .references(() => importBatches.id),
+    rowNumber: integer("row_number").notNull(),
+    raw: jsonb("raw").$type<Record<string, string>>().notNull(),
+    reasons: jsonb("reasons").$type<string[]>().notNull(),
+    status: rejectionStatus("status").notNull().default("open"),
+    resolvedWorkOrderId: text("resolved_work_order_id").references(() => workOrders.id),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [index("import_rejections_status_batch_idx").on(t.status, t.batchId)],
+);
