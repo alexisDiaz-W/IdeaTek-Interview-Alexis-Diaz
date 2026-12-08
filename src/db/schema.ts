@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -54,6 +55,8 @@ export const workOrders = pgTable(
     // Technician's own open / past-due orders.
     index("wo_open_tech_due_idx").on(t.assignedToUserId, t.dueDate).where(OPEN),
     index("wo_status_idx").on(t.status),
+    // Business rule backstop: Completed requires a technician, whatever path writes the row.
+    check("wo_completed_needs_technician", sql`${t.status} <> 'Completed' OR ${t.assignedToUserId} IS NOT NULL`),
   ],
 );
 

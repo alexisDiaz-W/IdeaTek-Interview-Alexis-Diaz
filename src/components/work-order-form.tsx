@@ -15,9 +15,8 @@ import Select, { type SelectProps } from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Textarea from "@cloudscape-design/components/textarea";
 import { createWorkOrderAction, updateWorkOrderAction } from "@/app/work-orders/actions";
-import { allowedStatuses } from "@/lib/status";
-import { toFieldErrors, workOrderInputSchema, type FieldErrors, type WorkOrderInput } from "@/lib/validation";
-import { PRIORITIES, type Priority, type Status } from "@/lib/work-order";
+import { validateWorkOrderInput, type FieldErrors, type WorkOrderInput } from "@/lib/validation";
+import { PRIORITIES, type Priority } from "@/lib/work-order";
 import type { TechnicianOption, WorkOrderDetail } from "@/lib/work-order-service";
 import { useFollow } from "./use-navigate";
 
@@ -26,7 +25,6 @@ interface FormValues {
   town: string;
   issue: string;
   priority: Priority | "";
-  status: Status;
   assignedToUserId: number | null;
   createdDate: string;
   dueDate: string;
@@ -45,13 +43,20 @@ export function WorkOrderForm(props: Props) {
 
   const initial: FormValues =
     props.mode === "edit"
-      ? { ...props.workOrder }
+      ? {
+          customer: props.workOrder.customer,
+          town: props.workOrder.town,
+          issue: props.workOrder.issue,
+          priority: props.workOrder.priority,
+          assignedToUserId: props.workOrder.assignedToUserId,
+          createdDate: props.workOrder.createdDate,
+          dueDate: props.workOrder.dueDate,
+        }
       : {
           customer: "",
           town: "",
           issue: "",
           priority: "",
-          status: "New",
           assignedToUserId: null,
           createdDate: props.today,
           dueDate: "",
@@ -64,9 +69,10 @@ export function WorkOrderForm(props: Props) {
   // Validate live only after the first submit attempt, so users aren't shouted at while typing.
   const [submitted, setSubmitted] = useState(false);
 
+  const currentStatus = props.mode === "edit" ? props.workOrder.status : "New";
   const validate = (v: FormValues) => {
-    const result = workOrderInputSchema.safeParse(v);
-    return result.success ? {} : toFieldErrors(result.error);
+    const result = validateWorkOrderInput(v, currentStatus);
+    return result.ok ? {} : result.fieldErrors;
   };
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
@@ -104,11 +110,6 @@ export function WorkOrderForm(props: Props) {
     });
   };
 
-  // Status options follow the workflow from the *saved* status, not the one being edited.
-  const statusOptions: SelectProps.Option[] = (
-    props.mode === "edit" ? allowedStatuses(props.workOrder.status) : (["New"] as Status[])
-  ).map((s) => ({ value: s, label: s }));
-
   const techOptions: SelectProps.Option[] = [
     UNASSIGNED,
     ...props.technicians
@@ -118,7 +119,7 @@ export function WorkOrderForm(props: Props) {
   const priorityOptions = PRIORITIES.map((p) => ({ value: p, label: p }));
   const selected = (options: SelectProps.Option[], value: string) => options.find((o) => o.value === value) ?? null;
 
-  const title = props.mode === "create" ? "Create work order" : `Edit ${props.workOrder.id}`;
+  const title = props.mode === "create" ? "Create work order" : "Details";
 
   return (
     <form
@@ -129,7 +130,14 @@ export function WorkOrderForm(props: Props) {
       noValidate
     >
       <Form
-        header={<Header variant="h1">{title}</Header>}
+        header={
+          <Header
+            variant={props.mode === "create" ? "h1" : "h2"}
+            description={props.mode === "create" ? "New work orders start in New status." : undefined}
+          >
+            {title}
+          </Header>
+        }
         errorText={formError}
         actions={
           <SpaceBetween direction="horizontal" size="xs">
@@ -175,25 +183,13 @@ export function WorkOrderForm(props: Props) {
                 />
               </FormField>
               <FormField
-                label="Status"
-                errorText={errors.status}
-                description={
-                  props.mode === "create"
-                    ? "New work orders start in New."
-                    : "New → Scheduled → In Progress → Completed. Cancel from any open status."
-                }
-              >
-                <Select
-                  disabled={statusOptions.length < 2}
-                  selectedOption={selected(statusOptions, values.status)}
-                  options={statusOptions}
-                  onChange={({ detail }) => set("status", detail.selectedOption.value as Status)}
-                />
-              </FormField>
-              <FormField
                 label="Technician"
                 errorText={errors.assignedToUserId}
-                description="Required before the work order can be Completed."
+                description={
+                  currentStatus === "Completed"
+                    ? "Completed work orders must keep a technician."
+                    : "Required before the work order can be Completed."
+                }
               >
                 <Select
                   selectedOption={selected(techOptions, values.assignedToUserId == null ? "" : String(values.assignedToUserId))}
@@ -203,7 +199,6 @@ export function WorkOrderForm(props: Props) {
                   }
                 />
               </FormField>
-              <div />
               <FormField label="Created date" errorText={errors.createdDate} constraintText="YYYY/MM/DD">
                 <DatePicker
                   value={values.createdDate}

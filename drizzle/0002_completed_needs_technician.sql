@@ -1,0 +1,1 @@
+ALTER TABLE "work_orders" ADD CONSTRAINT "wo_completed_needs_technician" CHECK ("work_orders"."status" <> 'Completed' OR "work_orders"."assigned_to_user_id" IS NOT NULL);

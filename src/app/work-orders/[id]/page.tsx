@@ -6,6 +6,8 @@ import { getAssignmentHistory, getWorkOrder, listTechnicians } from "@/lib/work-
 import { WorkOrderForm } from "@/components/work-order-form";
 import { AssignmentHistory } from "@/components/assignment-history";
 import { CreatedNotice } from "@/components/created-notice";
+import { StatusPanel } from "@/components/status-panel";
+import { WorkOrderHeader } from "@/components/work-order-header";
 import { NotConfigured } from "@/components/page-states";
 
 export default function WorkOrderPage({ params, searchParams }: PageProps<"/work-orders/[id]">) {
@@ -33,6 +35,12 @@ async function WorkOrder({ params, searchParams }: PageProps<"/work-orders/[id]"
   return (
     <>
       {created === "1" && <CreatedNotice id={workOrder.id} />}
+      <WorkOrderHeader id={workOrder.id} customer={workOrder.customer} town={workOrder.town} />
+      <StatusPanel
+        workOrderId={workOrder.id}
+        status={workOrder.status}
+        hasTechnician={workOrder.assignedToUserId != null}
+      />
       <WorkOrderForm mode="edit" technicians={technicians} workOrder={workOrder} />
       <AssignmentHistory spans={history} />
     </>

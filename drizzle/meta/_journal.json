@@ -15,6 +15,20 @@
       "when": 1796703646085,
       "tag": "0001_work_order_assignments",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796704306631,
+      "tag": "0002_completed_needs_technician",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796704322716,
+      "tag": "0003_status_flow_trigger",
+      "breakpoints": true
     }
   ]
 }
