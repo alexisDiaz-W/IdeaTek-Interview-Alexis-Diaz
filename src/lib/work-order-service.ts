@@ -2,8 +2,8 @@ import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { users, workOrderAssignments, workOrders } from "@/db/schema";
 import { transitionError } from "./status";
-import { toFieldErrors, workOrderInputSchema, type FieldErrors, type SaveResult } from "./validation";
-import type { Priority, Status } from "./work-order";
+import { COMPLETED_NEEDS_TECH, validateWorkOrderInput, type FieldErrors, type SaveResult } from "./validation";
+import { STATUSES, type Priority, type Status } from "./work-order";
 
 type Db = ReturnType<typeof getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -108,45 +108,53 @@ async function nextWorkOrderId(tx: Tx): Promise<string> {
   return `WO-${Number(max) + 1}`;
 }
 
-function isUniqueViolation(e: unknown): boolean {
+function pgCode(e: unknown): string | undefined {
   const err = e as { code?: string; cause?: { code?: string } };
-  return err?.code === "23505" || err?.cause?.code === "23505";
+  return err?.code ?? err?.cause?.code;
 }
 
-async function runSave(fn: () => Promise<string>): Promise<SaveResult> {
+const isUniqueViolation = (e: unknown) => pgCode(e) === "23505";
+// Raised by the status-flow trigger and the completed-needs-technician CHECK constraint.
+const isCheckViolation = (e: unknown) => pgCode(e) === "23514";
+
+async function runSave(fn: () => Promise<string>, onCheckViolation: FieldErrors): Promise<SaveResult> {
   try {
     return { ok: true, id: await fn() };
   } catch (e) {
     if (e instanceof SaveError) return { ok: false, fieldErrors: e.fieldErrors, formError: e.formError };
+    // The app checks every rule first, so reaching the DB guard means a concurrent change raced us.
+    if (isCheckViolation(e)) {
+      return { ok: false, fieldErrors: onCheckViolation, formError: "The work order changed while saving. Reload and try again." };
+    }
     throw e;
   }
 }
 
+/** Creates a work order. New work orders always start in New; status changes go through changeStatus. */
 export async function createWorkOrder(input: unknown, actor: string): Promise<SaveResult> {
-  const parsed = workOrderInputSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error) };
-  const data = parsed.data;
-  if (data.status !== "New") {
-    return { ok: false, fieldErrors: { status: "New work orders start in New status" } };
-  }
+  const v = validateWorkOrderInput(input, "New");
+  if (!v.ok) return { ok: false, fieldErrors: v.fieldErrors };
+  const data = v.data;
 
   // Ids are allocated as max+1; retry if a concurrent create took the same id.
   for (let attempt = 0; ; attempt++) {
     try {
-      return await runSave(() =>
-        getDb().transaction(async (tx) => {
-          if (data.assignedToUserId != null) await assertAssignableTechnician(tx, data.assignedToUserId);
-          const id = await nextWorkOrderId(tx);
-          await tx.insert(workOrders).values({ id, ...data });
-          if (data.assignedToUserId != null) {
-            await tx.insert(workOrderAssignments).values({
-              workOrderId: id,
-              technicianUserId: data.assignedToUserId,
-              assignedBy: actor,
-            });
-          }
-          return id;
-        }),
+      return await runSave(
+        () =>
+          getDb().transaction(async (tx) => {
+            if (data.assignedToUserId != null) await assertAssignableTechnician(tx, data.assignedToUserId);
+            const id = await nextWorkOrderId(tx);
+            await tx.insert(workOrders).values({ id, ...data, status: "New" });
+            if (data.assignedToUserId != null) {
+              await tx.insert(workOrderAssignments).values({
+                workOrderId: id,
+                technicianUserId: data.assignedToUserId,
+                assignedBy: actor,
+              });
+            }
+            return id;
+          }),
+        {},
       );
     } catch (e) {
       if (attempt < 2 && isUniqueViolation(e)) continue;
@@ -155,48 +163,74 @@ export async function createWorkOrder(input: unknown, actor: string): Promise<Sa
   }
 }
 
+/** Updates the editable fields (not status) and records reassignments. */
 export async function updateWorkOrder(id: string, input: unknown, actor: string): Promise<SaveResult> {
-  const parsed = workOrderInputSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error) };
-  const data = parsed.data;
+  return runSave(
+    () =>
+      getDb().transaction(async (tx) => {
+        // Lock the row so a concurrent status change can't interleave with this edit.
+        const [current] = await tx.select().from(workOrders).where(eq(workOrders.id, id)).for("update");
+        if (!current) throw new SaveError({}, `Work order ${id} no longer exists`);
 
-  return runSave(() =>
-    getDb().transaction(async (tx) => {
-      // Lock the row so concurrent edits can't interleave status/assignment changes.
-      const [current] = await tx.select().from(workOrders).where(eq(workOrders.id, id)).for("update");
-      if (!current) throw new SaveError({}, `Work order ${id} no longer exists`);
+        const v = validateWorkOrderInput(input, current.status);
+        if (!v.ok) throw new SaveError(v.fieldErrors);
+        const data = v.data;
 
-      const statusError = transitionError(current.status, data.status, data.assignedToUserId != null);
-      if (statusError) throw new SaveError({ status: statusError });
+        const reassigned = data.assignedToUserId !== current.assignedToUserId;
+        if (reassigned && data.assignedToUserId != null) await assertAssignableTechnician(tx, data.assignedToUserId);
 
-      const reassigned = data.assignedToUserId !== current.assignedToUserId;
-      if (reassigned && data.assignedToUserId != null) await assertAssignableTechnician(tx, data.assignedToUserId);
-
-      const now = new Date();
-      await tx
-        .update(workOrders)
-        .set({
-          ...data,
-          completedAt: data.status === "Completed" && current.status !== "Completed" ? now : current.completedAt,
-          updatedAt: now,
-        })
-        .where(eq(workOrders.id, id));
-
-      if (reassigned) {
+        const now = new Date();
         await tx
-          .update(workOrderAssignments)
-          .set({ unassignedAt: now })
-          .where(and(eq(workOrderAssignments.workOrderId, id), isNull(workOrderAssignments.unassignedAt)));
-        if (data.assignedToUserId != null) {
-          await tx.insert(workOrderAssignments).values({
-            workOrderId: id,
-            technicianUserId: data.assignedToUserId,
-            assignedBy: actor,
-            assignedAt: now,
-          });
-        }
-      }
-      return id;
-    }),
+          .update(workOrders)
+          .set({ ...data, updatedAt: now })
+          .where(eq(workOrders.id, id));
+        if (reassigned) await recordReassignment(tx, id, data.assignedToUserId, actor, now);
+        return id;
+      }),
+    { assignedToUserId: COMPLETED_NEEDS_TECH },
   );
+}
+
+/** Moves a work order along the status flow (see status.ts). */
+export async function changeStatus(id: string, to: unknown, actor: string): Promise<SaveResult> {
+  if (typeof to !== "string" || !(STATUSES as readonly string[]).includes(to)) {
+    return { ok: false, fieldErrors: { status: "Unknown status" } };
+  }
+  const target = to as Status;
+  void actor; // recorded by the audit log once it lands
+
+  return runSave(
+    () =>
+      getDb().transaction(async (tx) => {
+        const [current] = await tx.select().from(workOrders).where(eq(workOrders.id, id)).for("update");
+        if (!current) throw new SaveError({}, `Work order ${id} no longer exists`);
+
+        const error = transitionError(current.status, target, current.assignedToUserId != null);
+        if (error) throw new SaveError({ status: error }, error);
+
+        const now = new Date();
+        await tx
+          .update(workOrders)
+          .set({
+            status: target,
+            completedAt: target === "Completed" ? now : current.completedAt,
+            updatedAt: now,
+          })
+          .where(eq(workOrders.id, id));
+        return id;
+      }),
+    { status: "That status change is no longer allowed" },
+  );
+}
+
+async function recordReassignment(tx: Tx, workOrderId: string, techId: number | null, actor: string, now: Date) {
+  await tx
+    .update(workOrderAssignments)
+    .set({ unassignedAt: now })
+    .where(and(eq(workOrderAssignments.workOrderId, workOrderId), isNull(workOrderAssignments.unassignedAt)));
+  if (techId != null) {
+    await tx
+      .insert(workOrderAssignments)
+      .values({ workOrderId, technicianUserId: techId, assignedBy: actor, assignedAt: now });
+  }
 }

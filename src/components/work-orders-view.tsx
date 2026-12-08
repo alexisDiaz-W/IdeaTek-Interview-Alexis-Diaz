@@ -9,20 +9,13 @@ import ExpandableSection from "@cloudscape-design/components/expandable-section"
 import Header from "@cloudscape-design/components/header";
 import Link from "@cloudscape-design/components/link";
 import SpaceBetween from "@cloudscape-design/components/space-between";
-import StatusIndicator, { type StatusIndicatorProps } from "@cloudscape-design/components/status-indicator";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
 import { loadSampleDataAction, type LoadSampleState } from "@/app/actions";
 import type { LatestImport, WorkOrderRow } from "@/lib/queries";
-import type { Priority, Status } from "@/lib/work-order";
+import type { Priority } from "@/lib/work-order";
+import { STATUS_TYPE } from "./status-display";
 import { useFollow } from "./use-navigate";
-
-const STATUS_TYPE: Record<Status, StatusIndicatorProps.Type> = {
-  New: "pending",
-  Scheduled: "info",
-  "In Progress": "in-progress",
-  Completed: "success",
-  Cancelled: "stopped",
-};
 
 const PRIORITY_COLOR = {
   High: "severity-high",
