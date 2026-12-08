@@ -7,18 +7,20 @@ Run it: set `DATABASE_URL` in `.env.local`, then `npm install && npm run db:migr
 - Status moves forward one step at a time. "Cancelled from any status" includes Completed, and Cancelled is final.
 - Past due means the due date is before today in Central time and the order is not Completed or Cancelled.
 - Bad data is rejected, not guessed at. Casing and `MM/DD/YYYY` dates are fixed and reported. Missing priority, duplicate ID, Completed without a technician and due-before-created are rejected and stored with reasons. The sample gives 6 accepted, 4 rejected.
+- The summary covers all work orders, whatever the list filters. Days open is calendar days from created to completed (Central time). Imported Completed orders have no completion date, so they are left out of the average.
 - The only technicians are the two in the sample (T. Nguyen, D. Ortiz).
 
 ## What works
 - Loading the sample CSV, with a report of rejected and corrected rows.
+- Summary above the list: count by status, past-due count and average days open for Completed orders.
 - Work order list with search, filters (status, town, priority), sorting by due date and past-due flags.
 - Create and edit forms, validated in the browser and again on the server.
 - Status flow, enforced by the app and by a database constraint and trigger.
 - Reassignment history: one row per technician per period, so nothing is overwritten. Partial indexes on open orders support past-due queries.
-- `npm test`: 19 unit tests for status flow, validation, CSV import and list filtering. No automated UI or end-to-end tests.
+- `npm test`: 22 unit tests for status flow, validation, CSV import, list filtering and the summary. No automated UI or end-to-end tests.
 
 ## What does not work yet
-- **Required:** audit log, summary counts and average days open, CSV export.
+- **Required:** audit log, CSV export.
 - **Optional:** dispatcher and technician views, uploading a new CSV, fixing and re-importing rejected rows.
 - **Roles:** there is no sign-in or admin screen. Every change is attributed to "Dana Dispatcher".
 

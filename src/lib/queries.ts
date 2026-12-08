@@ -14,6 +14,8 @@ export interface WorkOrderRow {
   createdDate: string;
   dueDate: string;
   pastDue: boolean;
+  /** Central-time date the order was completed; null when never completed or unknown. */
+  completedDate: string | null;
 }
 
 export async function listWorkOrders(): Promise<WorkOrderRow[]> {
@@ -28,13 +30,18 @@ export async function listWorkOrders(): Promise<WorkOrderRow[]> {
       assignedTo: users.name,
       createdDate: workOrders.createdDate,
       dueDate: workOrders.dueDate,
+      completedAt: workOrders.completedAt,
     })
     .from(workOrders)
     .leftJoin(users, eq(workOrders.assignedToUserId, users.id))
     .orderBy(asc(workOrders.dueDate), asc(workOrders.id));
 
   const today = todayLocal();
-  return rows.map((r) => ({ ...r, pastDue: isPastDue(r.dueDate, r.status, today) }));
+  return rows.map(({ completedAt, ...r }) => ({
+    ...r,
+    pastDue: isPastDue(r.dueDate, r.status, today),
+    completedDate: completedAt && todayLocal(completedAt),
+  }));
 }
 
 export interface LatestImport {

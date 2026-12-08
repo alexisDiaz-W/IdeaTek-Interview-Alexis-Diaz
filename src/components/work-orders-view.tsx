@@ -17,8 +17,10 @@ import { loadSampleDataAction, type LoadSampleState } from "@/app/actions";
 import type { LatestImport, WorkOrderRow } from "@/lib/queries";
 import { PRIORITIES, STATUSES, type Priority } from "@/lib/work-order";
 import { filterAndSort, NO_FILTERS, townOptions, type WorkOrderFilters } from "@/lib/work-order-filter";
+import { summarize } from "@/lib/work-order-summary";
 import { STATUS_TYPE } from "./status-display";
 import { useFollow } from "./use-navigate";
+import { SummaryPanel } from "./work-order-summary";
 
 const PRIORITY_COLOR = {
   High: "severity-high",
@@ -67,8 +69,10 @@ export function WorkOrdersView({
         </Alert>
       )}
 
+      {workOrders.length > 0 && <SummaryPanel summary={summarize(workOrders)} />}
+
       <Table
-        variant="full-page"
+        variant="container"
         stickyHeader
         trackBy="id"
         items={visible}
