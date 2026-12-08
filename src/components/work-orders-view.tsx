@@ -7,12 +7,14 @@ import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
 import ExpandableSection from "@cloudscape-design/components/expandable-section";
 import Header from "@cloudscape-design/components/header";
+import Link from "@cloudscape-design/components/link";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator, { type StatusIndicatorProps } from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
 import { loadSampleDataAction, type LoadSampleState } from "@/app/actions";
 import type { LatestImport, WorkOrderRow } from "@/lib/queries";
 import type { Priority, Status } from "@/lib/work-order";
+import { useFollow } from "./use-navigate";
 
 const STATUS_TYPE: Record<Status, StatusIndicatorProps.Type> = {
   New: "pending",
@@ -36,6 +38,7 @@ export function WorkOrdersView({
   latestImport: LatestImport | null;
 }) {
   const [pending, startTransition] = useTransition();
+  const onFollow = useFollow();
   const [result, setResult] = useState<LoadSampleState | null>(null);
 
   const loadSample = () =>
@@ -66,12 +69,26 @@ export function WorkOrdersView({
             variant="awsui-h1-sticky"
             counter={`(${workOrders.length})`}
             description="Fiber repair and install work orders, soonest due first."
+            actions={
+              <Button variant="primary" href="/work-orders/new" onFollow={onFollow}>
+                Create work order
+              </Button>
+            }
           >
             Work orders
           </Header>
         }
         columnDefinitions={[
-          { id: "id", header: "ID", cell: (w) => w.id, isRowHeader: true },
+          {
+            id: "id",
+            header: "ID",
+            isRowHeader: true,
+            cell: (w) => (
+              <Link href={`/work-orders/${w.id}`} onFollow={onFollow}>
+                {w.id}
+              </Link>
+            ),
+          },
           { id: "customer", header: "Customer", cell: (w) => w.customer },
           { id: "town", header: "Town", cell: (w) => w.town },
           { id: "issue", header: "Issue", cell: (w) => w.issue },
