@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { users, workOrderAssignments, workOrders } from "@/db/schema";
+import { users, workOrderAssignments, workOrderAuditLog, workOrders } from "@/db/schema";
+import { diffWorkOrder, type AuditChange } from "./audit";
 import { transitionError } from "./status";
 import { COMPLETED_NEEDS_TECH, validateWorkOrderInput, type FieldErrors, type SaveResult } from "./validation";
 import { STATUSES, type Priority, type Status } from "./work-order";
@@ -34,6 +35,12 @@ export interface AssignmentSpan {
   assignedAt: string;
   unassignedAt: string | null;
   assignedBy: string;
+}
+
+export interface AuditEntry extends AuditChange {
+  id: number;
+  changedBy: string;
+  changedAt: string;
 }
 
 class SaveError extends Error {
@@ -90,6 +97,40 @@ export async function getAssignmentHistory(workOrderId: string): Promise<Assignm
     assignedAt: r.assignedAt.toISOString(),
     unassignedAt: r.unassignedAt?.toISOString() ?? null,
   }));
+}
+
+/** Newest first. */
+export async function getAuditLog(workOrderId: string): Promise<AuditEntry[]> {
+  const rows = await getDb()
+    .select()
+    .from(workOrderAuditLog)
+    .where(eq(workOrderAuditLog.workOrderId, workOrderId))
+    .orderBy(desc(workOrderAuditLog.changedAt), desc(workOrderAuditLog.id));
+  return rows.map(({ id, field, oldValue, newValue, changedBy, changedAt }) => ({
+    id,
+    field,
+    oldValue,
+    newValue,
+    changedBy,
+    changedAt: changedAt.toISOString(),
+  }));
+}
+
+async function recordChanges(tx: Tx, workOrderId: string, changes: AuditChange[], actor: string, now: Date) {
+  if (!changes.length) return;
+  await tx
+    .insert(workOrderAuditLog)
+    .values(changes.map((c) => ({ ...c, workOrderId, changedBy: actor, changedAt: now })));
+}
+
+/** Looks up technician names by user id, for the audit log. */
+async function technicianNames(tx: Tx, ids: (number | null)[]) {
+  const wanted = ids.filter((id) => id != null);
+  const rows = wanted.length
+    ? await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, wanted))
+    : [];
+  const names = new Map(rows.map((r) => [r.id, r.name]));
+  return (id: number | null) => (id == null ? null : (names.get(id) ?? `User ${id}`));
 }
 
 async function assertAssignableTechnician(tx: Tx, userId: number) {
@@ -163,7 +204,7 @@ export async function createWorkOrder(input: unknown, actor: string): Promise<Sa
   }
 }
 
-/** Updates the editable fields (not status) and records reassignments. */
+/** Updates the editable fields (not status), logs what changed and records reassignments. */
 export async function updateWorkOrder(id: string, input: unknown, actor: string): Promise<SaveResult> {
   return runSave(
     () =>
@@ -185,6 +226,13 @@ export async function updateWorkOrder(id: string, input: unknown, actor: string)
           .set({ ...data, updatedAt: now })
           .where(eq(workOrders.id, id));
         if (reassigned) await recordReassignment(tx, id, data.assignedToUserId, actor, now);
+
+        const nameOf = await technicianNames(tx, [current.assignedToUserId, data.assignedToUserId]);
+        const changes = diffWorkOrder(
+          { ...current, assignedTo: nameOf(current.assignedToUserId) },
+          { ...data, assignedTo: nameOf(data.assignedToUserId) },
+        );
+        await recordChanges(tx, id, changes, actor, now);
         return id;
       }),
     { assignedToUserId: COMPLETED_NEEDS_TECH },
@@ -197,7 +245,6 @@ export async function changeStatus(id: string, to: unknown, actor: string): Prom
     return { ok: false, fieldErrors: { status: "Unknown status" } };
   }
   const target = to as Status;
-  void actor; // recorded by the audit log once it lands
 
   return runSave(
     () =>
@@ -217,6 +264,7 @@ export async function changeStatus(id: string, to: unknown, actor: string): Prom
             updatedAt: now,
           })
           .where(eq(workOrders.id, id));
+        await recordChanges(tx, id, [{ field: "status", oldValue: current.status, newValue: target }], actor, now);
         return id;
       }),
     { status: "That status change is no longer allowed" },
