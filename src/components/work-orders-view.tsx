@@ -14,11 +14,14 @@ import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
 import TextFilter from "@cloudscape-design/components/text-filter";
 import { loadSampleDataAction, type LoadSampleState } from "@/app/actions";
+import { toCsv } from "@/lib/csv-export";
 import type { LatestImport, WorkOrderRow } from "@/lib/queries";
-import { PRIORITIES, STATUSES, type Priority } from "@/lib/work-order";
+import { PRIORITIES, STATUSES, todayLocal, type Priority } from "@/lib/work-order";
 import { filterAndSort, NO_FILTERS, townOptions, type WorkOrderFilters } from "@/lib/work-order-filter";
+import { summarize } from "@/lib/work-order-summary";
 import { STATUS_TYPE } from "./status-display";
 import { useFollow } from "./use-navigate";
+import { SummaryPanel } from "./work-order-summary";
 
 const PRIORITY_COLOR = {
   High: "severity-high",
@@ -49,6 +52,10 @@ export function WorkOrdersView({
   const updateFilters = (change: Partial<WorkOrderFilters>) => setFilters((current) => ({ ...current, ...change }));
   const clearFilters = () => setFilters(NO_FILTERS);
 
+  // The BOM makes Excel read the file as UTF-8.
+  const exportCsv = () =>
+    downloadFile(`work-orders-${todayLocal()}.csv`, "﻿" + toCsv(visible), "text/csv;charset=utf-8");
+
   const loadSample = () =>
     startTransition(async () => {
       setResult(await loadSampleDataAction());
@@ -67,8 +74,10 @@ export function WorkOrdersView({
         </Alert>
       )}
 
+      {workOrders.length > 0 && <SummaryPanel summary={summarize(workOrders)} />}
+
       <Table
-        variant="full-page"
+        variant="container"
         stickyHeader
         trackBy="id"
         items={visible}
@@ -111,9 +120,14 @@ export function WorkOrdersView({
             counter={filtering ? `(${visible.length}/${workOrders.length})` : `(${workOrders.length})`}
             description="Fiber repair and install work orders."
             actions={
-              <Button variant="primary" href="/work-orders/new" onFollow={onFollow}>
-                Create work order
-              </Button>
+              <SpaceBetween direction="horizontal" size="xs">
+                <Button iconName="download" disabled={visible.length === 0} onClick={exportCsv}>
+                  Export CSV
+                </Button>
+                <Button variant="primary" href="/work-orders/new" onFollow={onFollow}>
+                  Create work order
+                </Button>
+              </SpaceBetween>
             }
           >
             Work orders
@@ -185,6 +199,15 @@ export function WorkOrdersView({
       {latestImport && <LatestImportReport batch={latestImport} />}
     </SpaceBetween>
   );
+}
+
+function downloadFile(filename: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function FilterSelect({
