@@ -8,12 +8,15 @@ import Button from "@cloudscape-design/components/button";
 import ExpandableSection from "@cloudscape-design/components/expandable-section";
 import Header from "@cloudscape-design/components/header";
 import Link from "@cloudscape-design/components/link";
+import Multiselect from "@cloudscape-design/components/multiselect";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
+import TextFilter from "@cloudscape-design/components/text-filter";
 import { loadSampleDataAction, type LoadSampleState } from "@/app/actions";
 import type { LatestImport, WorkOrderRow } from "@/lib/queries";
-import type { Priority } from "@/lib/work-order";
+import { PRIORITIES, STATUSES, type Priority } from "@/lib/work-order";
+import { filterAndSort, NO_FILTERS, townOptions, type WorkOrderFilters } from "@/lib/work-order-filter";
 import { STATUS_TYPE } from "./status-display";
 import { useFollow } from "./use-navigate";
 
@@ -22,6 +25,8 @@ const PRIORITY_COLOR = {
   Medium: "severity-medium",
   Low: "severity-low",
 } as const satisfies Record<Priority, string>;
+
+const DUE_SORT = { sortingField: "dueDate" };
 
 export function WorkOrdersView({
   workOrders,
@@ -33,6 +38,16 @@ export function WorkOrdersView({
   const [pending, startTransition] = useTransition();
   const onFollow = useFollow();
   const [result, setResult] = useState<LoadSampleState | null>(null);
+
+  const [filters, setFilters] = useState<WorkOrderFilters>(NO_FILTERS);
+  const [latestDueFirst, setLatestDueFirst] = useState(false);
+
+  const visible = filterAndSort(workOrders, filters, latestDueFirst);
+  const filtering = Boolean(
+    filters.search.trim() || filters.statuses.length || filters.towns.length || filters.priorities.length,
+  );
+  const updateFilters = (change: Partial<WorkOrderFilters>) => setFilters((current) => ({ ...current, ...change }));
+  const clearFilters = () => setFilters(NO_FILTERS);
 
   const loadSample = () =>
     startTransition(async () => {
@@ -56,12 +71,45 @@ export function WorkOrdersView({
         variant="full-page"
         stickyHeader
         trackBy="id"
-        items={workOrders}
+        items={visible}
+        sortingColumn={DUE_SORT}
+        sortingDescending={latestDueFirst}
+        onSortingChange={({ detail }) => setLatestDueFirst(detail.isDescending ?? false)}
+        filter={
+          <SpaceBetween direction="horizontal" size="xs">
+            <TextFilter
+              filteringText={filters.search}
+              filteringPlaceholder="Search work orders"
+              filteringAriaLabel="Search by ID, customer, town, issue or technician"
+              countText={filtering ? `${visible.length} ${visible.length === 1 ? "match" : "matches"}` : undefined}
+              onChange={({ detail }) => updateFilters({ search: detail.filteringText })}
+            />
+            <FilterSelect
+              label="Status"
+              options={STATUSES}
+              selected={filters.statuses}
+              onChange={(statuses) => updateFilters({ statuses })}
+            />
+            <FilterSelect
+              label="Town"
+              options={townOptions(workOrders)}
+              selected={filters.towns}
+              onChange={(towns) => updateFilters({ towns })}
+            />
+            <FilterSelect
+              label="Priority"
+              options={PRIORITIES}
+              selected={filters.priorities}
+              onChange={(priorities) => updateFilters({ priorities })}
+            />
+            {filtering && <Button onClick={clearFilters}>Clear filters</Button>}
+          </SpaceBetween>
+        }
         header={
           <Header
             variant="awsui-h1-sticky"
-            counter={`(${workOrders.length})`}
-            description="Fiber repair and install work orders, soonest due first."
+            counter={filtering ? `(${visible.length}/${workOrders.length})` : `(${workOrders.length})`}
+            description="Fiber repair and install work orders."
             actions={
               <Button variant="primary" href="/work-orders/new" onFollow={onFollow}>
                 Create work order
@@ -100,6 +148,7 @@ export function WorkOrdersView({
           {
             id: "due",
             header: "Due",
+            ...DUE_SORT,
             cell: (w) =>
               w.pastDue ? (
                 <SpaceBetween direction="horizontal" size="xs">
@@ -113,21 +162,55 @@ export function WorkOrdersView({
         ]}
         empty={
           <Box textAlign="center" color="inherit" padding="l">
-            <SpaceBetween size="s">
-              <b>No work orders</b>
-              <Box variant="p" color="inherit">
-                Load the sample CSV to get started.
-              </Box>
-              <Button variant="primary" loading={pending} onClick={loadSample}>
-                Load sample data
-              </Button>
-            </SpaceBetween>
+            {workOrders.length > 0 ? (
+              <SpaceBetween size="s">
+                <b>No matching work orders</b>
+                <Button onClick={clearFilters}>Clear filters</Button>
+              </SpaceBetween>
+            ) : (
+              <SpaceBetween size="s">
+                <b>No work orders</b>
+                <Box variant="p" color="inherit">
+                  Load the sample CSV to get started.
+                </Box>
+                <Button variant="primary" loading={pending} onClick={loadSample}>
+                  Load sample data
+                </Button>
+              </SpaceBetween>
+            )}
           </Box>
         }
       />
 
       {latestImport && <LatestImportReport batch={latestImport} />}
     </SpaceBetween>
+  );
+}
+
+function FilterSelect({
+  label,
+  options,
+  selected,
+  onChange,
+}: {
+  label: string;
+  options: readonly string[];
+  selected: readonly string[];
+  onChange: (values: string[]) => void;
+}) {
+  const toOption = (value: string) => ({ label: value, value });
+  return (
+    <div style={{ minWidth: 200, maxWidth: 320 }}>
+      <Multiselect
+        inlineLabelText={label}
+        placeholder="Any"
+        options={options.map(toOption)}
+        selectedOptions={selected.map(toOption)}
+        onChange={({ detail }) => onChange(detail.selectedOptions.map((o) => o.value!))}
+        inlineTokens
+        keepOpen
+      />
+    </div>
   );
 }
 
