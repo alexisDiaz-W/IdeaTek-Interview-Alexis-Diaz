@@ -32,6 +32,7 @@ I used Claude Code, starting in plan mode with the requirements and my stack cho
 What I changed or rejected:
 - **Roles:** it recommended real sign-in. I chose a simple role switcher for sake of speed.
 - **Bad rows:** it recommended importing rule-breaking rows with a warning. I asked for a rejections table instead, so they can be fixed and re-imported, as with production data we need to be careful about not dropping data without a fallback mechanism.
+- **README** the original README it gave was extremely long
 
 ## Before real customer data
 - **Authentication and server-side role checks.** Today anyone with the URL can read and edit everything. Would want to integrate with the enterprises auth provider.
@@ -41,3 +42,4 @@ What I changed or rejected:
 - **Volume:** the list loads every order. Add pagination and test with realistic row counts.
 - **End-to-end check** of create, edit, reassign and each status change on the deployed app.
 - **Enterprise Readiness** most enterprises likely would not be okay with deploying to Vercel and using Neon, most enterprises would want to deploy to AWS and use a self managed DB.
+- **DB BackUp** would likely want a way to backup the Neon DB as it is production data
