@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { processCsv } from "./csv-import";
+import { processCsv, toRawRow, validateRow } from "./csv-import";
 
 const ctx = () => ({ existingIds: new Set<string>(), technicians: new Map([["t. nguyen", 1], ["d. ortiz", 2]]) });
 
@@ -30,5 +30,28 @@ describe("CSV import of the sample file", () => {
       existingIds: new Set(["WO-1001"]),
     });
     assert.match(again.rejected[0].reasons[0], /already exists/);
+  });
+});
+
+describe("fixing a rejected row", () => {
+  const rejected = processCsv(readFileSync("example_ideatek_data.csv", "utf8"), ctx()).rejected;
+  const missingPriority = toRawRow(rejected.find((r) => r.rowNumber === 6)!.raw);
+
+  it("reports which field is wrong", () => {
+    const { row, issues } = validateRow(missingPriority, ctx());
+    assert.equal(row, undefined);
+    assert.deepEqual(issues, [{ field: "priority", message: "Priority is required" }]);
+  });
+
+  it("accepts the row once corrected", () => {
+    const { row, issues } = validateRow({ ...missingPriority, priority: "Low" }, ctx());
+    assert.deepEqual(issues, []);
+    assert.equal(row?.id, "WO-1005");
+    assert.equal(row?.assignedToUserId, 2);
+  });
+
+  it("ignores values that are not strings", () => {
+    assert.equal(toRawRow({ id: 5, town: "Inman" }).id, "");
+    assert.equal(toRawRow(null).town, "");
   });
 });

@@ -3,7 +3,7 @@ import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { importBatches, importRejections, users, workOrderAssignments, workOrders } from "@/db/schema";
-import { processCsv, type ImportResult } from "./csv-import";
+import { processCsv, type ImportResult, type ValidRow } from "./csv-import";
 
 export const SAMPLE_CSV_FILENAME = "example_ideatek_data.csv";
 
@@ -17,6 +17,35 @@ const DEFAULT_USERS = [
 
 export async function ensureDefaultUsers() {
   await getDb().insert(users).values([...DEFAULT_USERS]).onConflictDoNothing({ target: users.name });
+}
+
+type Db = ReturnType<typeof getDb>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Stores validated rows, opening an assignment span for those that have a technician. */
+export async function insertImportedWorkOrders(tx: Tx, rows: ValidRow[], actor: string) {
+  if (!rows.length) return;
+  await tx.insert(workOrders).values(
+    rows.map((r) => ({
+      id: r.id,
+      customer: r.customer,
+      town: r.town,
+      issue: r.issue,
+      priority: r.priority,
+      status: r.status,
+      assignedToUserId: r.assignedToUserId,
+      createdDate: r.createdDate,
+      dueDate: r.dueDate,
+      // The CSV carries no completion date, so it stays unknown for imported Completed rows.
+      completedAt: null,
+    })),
+  );
+  const assigned = rows.filter((r) => r.assignedToUserId != null);
+  if (assigned.length) {
+    await tx.insert(workOrderAssignments).values(
+      assigned.map((r) => ({ workOrderId: r.id, technicianUserId: r.assignedToUserId!, assignedBy: actor })),
+    );
+  }
 }
 
 export interface ImportSummary extends ImportResult {
@@ -58,29 +87,7 @@ export async function importCsv(
       })
       .returning({ id: importBatches.id });
 
-    if (result.accepted.length) {
-      await tx.insert(workOrders).values(
-        result.accepted.map((r) => ({
-          id: r.id,
-          customer: r.customer,
-          town: r.town,
-          issue: r.issue,
-          priority: r.priority,
-          status: r.status,
-          assignedToUserId: r.assignedToUserId,
-          createdDate: r.createdDate,
-          dueDate: r.dueDate,
-          // The CSV carries no completion date, so it stays unknown for imported Completed rows.
-          completedAt: null,
-        })),
-      );
-      const assigned = result.accepted.filter((r) => r.assignedToUserId != null);
-      if (assigned.length) {
-        await tx.insert(workOrderAssignments).values(
-          assigned.map((r) => ({ workOrderId: r.id, technicianUserId: r.assignedToUserId!, assignedBy: opts.uploadedBy })),
-        );
-      }
-    }
+    await insertImportedWorkOrders(tx, result.accepted, opts.uploadedBy);
     if (result.rejected.length) {
       await tx.insert(importRejections).values(
         result.rejected.map((r) => ({ batchId: batch.id, rowNumber: r.rowNumber, raw: r.raw, reasons: r.reasons })),
