@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { isDbConfigured } from "@/db";
-import { getAssignmentHistory, getWorkOrder, listTechnicians } from "@/lib/work-order-service";
+import { getAssignmentHistory, getAuditLog, getWorkOrder, listTechnicians } from "@/lib/work-order-service";
+import { AuditLog } from "@/components/audit-log";
 import { WorkOrderForm } from "@/components/work-order-form";
 import { AssignmentHistory } from "@/components/assignment-history";
 import { CreatedNotice } from "@/components/created-notice";
@@ -25,10 +26,11 @@ async function WorkOrder({ params, searchParams }: PageProps<"/work-orders/[id]"
   const { created } = await searchParams;
   const workOrderId = decodeURIComponent(id).toUpperCase();
 
-  const [workOrder, technicians, history] = await Promise.all([
+  const [workOrder, technicians, history, auditLog] = await Promise.all([
     getWorkOrder(workOrderId),
     listTechnicians(),
     getAssignmentHistory(workOrderId),
+    getAuditLog(workOrderId),
   ]);
   if (!workOrder) notFound();
 
@@ -43,6 +45,7 @@ async function WorkOrder({ params, searchParams }: PageProps<"/work-orders/[id]"
       />
       <WorkOrderForm mode="edit" technicians={technicians} workOrder={workOrder} />
       <AssignmentHistory spans={history} />
+      <AuditLog entries={auditLog} />
     </>
   );
 }

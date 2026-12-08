@@ -13,6 +13,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { AuditField } from "@/lib/audit";
 import { PRIORITIES, STATUSES } from "@/lib/work-order";
 
 export const userRole = pgEnum("user_role", ["dispatcher", "technician", "admin"]);
@@ -82,6 +83,24 @@ export const workOrderAssignments = pgTable(
     index("woa_order_assigned_idx").on(t.workOrderId, t.assignedAt.desc()),
     index("woa_tech_assigned_idx").on(t.technicianUserId, t.assignedAt),
   ],
+);
+
+// One row per changed field, written in the same transaction as the change. Values are stored as
+// the text shown to the user (technician by name), so old entries don't change meaning later.
+export const workOrderAuditLog = pgTable(
+  "work_order_audit_log",
+  {
+    id: serial("id").primaryKey(),
+    workOrderId: text("work_order_id")
+      .notNull()
+      .references(() => workOrders.id),
+    field: text("field").$type<AuditField>().notNull(),
+    oldValue: text("old_value"),
+    newValue: text("new_value"),
+    changedBy: text("changed_by").notNull(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("woal_order_changed_idx").on(t.workOrderId, t.changedAt.desc())],
 );
 
 export const importBatches = pgTable("import_batches", {

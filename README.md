@@ -19,10 +19,10 @@ Run it: set `DATABASE_URL` in `.env.local`, then `npm install && npm run db:migr
 - Status flow, enforced by the app and by a database constraint and trigger.
 - Reassignment history: one row per technician per period, so nothing is overwritten. Partial indexes on open orders support past-due queries.
 - Export CSV of the list as currently filtered and sorted, with the same columns as the sample file.
-- `npm test`: 28 unit tests for status flow, validation, CSV import, list filtering, the summary and CSV export. No automated UI or end-to-end tests.
+- Audit log on each work order: every edit and status change records the field, old and new values, who and when. Creation and CSV import are not logged.
+- `npm test`: 31 unit tests for status flow, validation, CSV import, list filtering, the summary, CSV export and the audit log. No automated UI or end-to-end tests.
 
 ## What does not work yet
-- **Required:** audit log.
 - **Optional:** dispatcher and technician views, uploading a new CSV.
 - **Roles:** there is no sign-in or admin screen. Every change is attributed to "Dana Dispatcher".
 
@@ -34,10 +34,10 @@ What I changed or rejected:
 - **Bad rows:** it recommended importing rule-breaking rows with a warning. I asked for a rejections table instead, so they can be fixed and re-imported, as with production data we need to be careful about not dropping data without a fallback mechanism.
 
 ## Before real customer data
-**Authentication and server-side role checks.** Today anyone with the URL can read and edit everything. Would want to integrate with the enterprises auth provider.
-**Concurrent edits:** the last save silently wins. Reject saves made from a stale copy.
-**Separate databases** for production and preview, since every build runs migrations. Test a backup restore.
-**Migration from the old tool:** get a full export early, confirm its date formats and technician list, and reconcile counts before the contract ends. The sample has no completion dates, so average days open cannot be calculated for imported orders without them.
-**Volume:** the list loads every order. Add pagination and test with realistic row counts.
-**End-to-end check** of create, edit, reassign and each status change on the deployed app.
-**Enterprise Readiness** most enterprises likely would not be okay with deploying to Vercel and using Neon, most enterprises would want to deploy to AWS and use a self managed DB.
+- **Authentication and server-side role checks.** Today anyone with the URL can read and edit everything. Would want to integrate with the enterprises auth provider.
+- **Concurrent edits:** the last save silently wins. Reject saves made from a stale copy.
+- **Separate databases** for production and preview, since every build runs migrations. Test a backup restore.
+- **Migration from the old tool:** get a full export early, confirm its date formats and technician list, and reconcile counts before the contract ends. The sample has no completion dates, so average days open cannot be calculated for imported orders without them.
+- **Volume:** the list loads every order. Add pagination and test with realistic row counts.
+- **End-to-end check** of create, edit, reassign and each status change on the deployed app.
+- **Enterprise Readiness** most enterprises likely would not be okay with deploying to Vercel and using Neon, most enterprises would want to deploy to AWS and use a self managed DB.
